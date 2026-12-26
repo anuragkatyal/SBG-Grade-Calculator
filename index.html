@@ -264,6 +264,17 @@
             text-align: right;
         }
 
+        /* A message beside a slider's value. It takes the free space to the
+           left of the readout, so its appearing barely moves the page. */
+        .slider-note {
+            flex: 1 1 0;
+            margin: 0 16px 0 0;
+            font-size: 13px;
+            line-height: 1.5;
+            font-weight: 500;
+            color: var(--text);
+        }
+
         .result {
             text-align: center;
             margin-top: 8px;
@@ -322,7 +333,18 @@
             margin-top: 0;
         }
 
+        .absence-rules-note {
+            margin: 12px 0 0;
+            font-size: 14px;
+            line-height: 1.5;
+            color: var(--muted-soft);
+        }
+
         @media (max-width: 620px) {
+            /* No room beside the value: the message gets its own line. */
+            .slider-readout { flex-wrap: wrap; }
+            .slider-note:not(:empty) { flex-basis: 100%; margin-right: 0; }
+
             .rules-columns {
                 flex-direction: column;
                 gap: 28px;
@@ -435,12 +457,26 @@
         <div class="input-group">
             <label for="otherTargets">OTHER Learning Targets mastered (out of 6)</label>
             <div class="slider-container">
-                <input type="range" id="otherTargets" min="0" max="6" value="0" oninput="calculateGrade()">
+                <input type="range" id="otherTargets" min="0" max="6" value="0" aria-describedby="otherNote" oninput="calculateGrade()">
                 <div class="hashmarks" id="otherHashmarks"></div>
             </div>
             <div class="slider-readout">
+                <p class="slider-note" id="otherNote" role="status"></p>
                 <span class="slider-readout-label">OTHER LT =&nbsp;</span>
                 <span class="slider-value" id="otherValue">0</span>
+            </div>
+        </div>
+
+        <div class="input-group">
+            <label for="absences">Absences</label>
+            <div class="slider-container">
+                <input type="range" id="absences" min="0" max="20" value="0" aria-describedby="absenceNote" oninput="calculateGrade()">
+                <div class="hashmarks" id="absenceHashmarks"></div>
+            </div>
+            <div class="slider-readout">
+                <p class="slider-note" id="absenceNote" role="status"></p>
+                <span class="slider-readout-label">Absences =&nbsp;</span>
+                <span class="slider-value" id="absenceValue">0</span>
             </div>
         </div>
 
@@ -466,6 +502,7 @@
             <strong>Grade Calculation</strong>
             <span id="initialGradeText"></span><br>
             <span id="finalExamImpact"></span>
+            <div id="absenceImpact"></div>
         </div>
 
         <div class="section-divider"></div>
@@ -481,13 +518,19 @@
                 <ul id="finalExamRulesList"></ul>
             </div>
         </div>
+
+        <div class="final-exam-rules">
+            <h4>Absences</h4>
+            <ul id="absenceRulesList"></ul>
+            <p class="absence-rules-note">The highest grade is applied last, after the final exam. It never raises a grade.</p>
+        </div>
     </div>
 
     <script>
         // ===================================================================
         //  Grading rules — the single source of truth.
         //  Both the calculation AND the rule lists shown on the page are
-        //  generated from the two tables below, so they can never drift apart.
+        //  generated from the tables below, so they can never drift apart.
         // ===================================================================
 
         // Letter-grade ladder, lowest to highest. Used to nudge a grade up or
@@ -495,6 +538,23 @@
         // CSS class names (grade-A … grade-F) both derive from this.
         const GRADE_LADDER = ['F', 'D', 'C', 'B', 'A'];
         const GRADE_DISPLAY_ORDER = [...GRADE_LADDER].reverse();
+
+        // Absences. Change a number here and the calculation, the messages, and
+        // the Absences rules on the page all follow.
+        //   targetLimit: with MORE absences than this, the Attendance target
+        //                (one of the OTHER targets) is not earned.
+        //   caps:        from `min` absences on, the course grade can be no
+        //                higher than `highest`. Applied last, after the final
+        //                exam; it never raises a grade.
+        // A link can set other limits for one course (see absenceRulesFromLink):
+        //   index.html?target=2&cap=3:B,5:C
+        const DEFAULT_ABSENCE_RULES = {
+            targetLimit: 6,
+            caps: [
+                { min:  9, highest: 'B' },
+                { min: 11, highest: 'C' },
+            ],
+        };
 
         // Base grade from mastered Learning Targets. Rules are checked top to
         // bottom; the first match wins. `core`/`other` are the values that
@@ -529,6 +589,45 @@
             ...BASE_GRADE_RULES.filter(r => typeof r.core === 'number').map(r => r.core)
         ) - 1;
 
+        // How many OTHER targets there are, from the rules above.
+        const OTHER_TOTAL = Math.max(
+            ...BASE_GRADE_RULES.flatMap(r => Array.isArray(r.other) ? r.other : [])
+        );
+
+        // The last value on the Absences slider means "this many or more".
+        const ABSENCE_MAX = parseInt(document.getElementById('absences').max, 10);
+
+        // ---- Absence limits from the link --------------------------------
+
+        // Reads ?target=2&cap=3:B,5:C. Each part that is missing or makes no
+        // sense keeps its default. Caps must be B, C, or D (a cap never makes
+        // an F), and more absences must mean a lower highest grade.
+        function absenceRulesFromLink(search) {
+            const params = new URLSearchParams(search);
+            const rules = { ...DEFAULT_ABSENCE_RULES };
+
+            const target = (params.get('target') || '').trim();
+            if (/^\d{1,2}$/.test(target) && Number(target) < ABSENCE_MAX) {
+                rules.targetLimit = Number(target);
+            }
+
+            const caps = (params.get('cap') || '').split(',').map(part => {
+                const match = /^\s*(\d{1,2})\s*:\s*([BCD])\s*$/i.exec(part);
+                return match && { min: Number(match[1]), highest: match[2].toUpperCase() };
+            });
+            if (caps.every(Boolean)) {
+                caps.sort((a, b) => a.min - b.min);
+                const sensible = caps.every((cap, i) =>
+                    cap.min >= 1 && cap.min <= ABSENCE_MAX &&
+                    (i === 0 || (cap.min > caps[i - 1].min &&
+                        GRADE_LADDER.indexOf(cap.highest) < GRADE_LADDER.indexOf(caps[i - 1].highest))));
+                if (sensible) rules.caps = caps;
+            }
+            return rules;
+        }
+
+        const ABSENCE_RULES = absenceRulesFromLink(window.location.search);
+
         // ---- Calculation -------------------------------------------------
 
         function calculateStandardsGrade(core, other) {
@@ -547,6 +646,21 @@
             const i = GRADE_LADDER.indexOf(grade) + delta;
             const clamped = Math.max(0, Math.min(GRADE_LADDER.length - 1, i));
             return GRADE_LADDER[clamped];
+        }
+
+        function attendanceTargetLost(absences) {
+            return absences > ABSENCE_RULES.targetLimit;
+        }
+
+        // The cap in force for this many absences, or undefined.
+        function absenceCapFor(absences) {
+            return ABSENCE_RULES.caps.filter(c => absences >= c.min).pop();
+        }
+
+        function applyCap(grade, cap) {
+            if (!cap) return grade;
+            return GRADE_LADDER[Math.min(
+                GRADE_LADDER.indexOf(grade), GRADE_LADDER.indexOf(cap.highest))];
         }
 
         // ---- Phrasing helpers (shared by the generated rule lists) -------
@@ -581,6 +695,20 @@
             if (delta > 0) return `Grade improves by up to ${grades}`;
             if (delta < 0) return `Grade drops by up to ${grades}`;
             return 'No change to grade';
+        }
+
+        function absenceCountPhrase(absences) {
+            return absences >= ABSENCE_MAX ? `${ABSENCE_MAX} or more` : `${absences}`;
+        }
+
+        // 9 to 10 -> "9 or 10";  3 to 7 -> "3–7";  the last cap -> "11 or more"
+        function capRangePhrase(index) {
+            const { min } = ABSENCE_RULES.caps[index];
+            const next = ABSENCE_RULES.caps[index + 1];
+            if (!next) return `${min} or more`;
+            const last = next.min - 1;
+            if (last === min) return `${min}`;
+            return last === min + 1 ? `${min} or ${last}` : `${min}–${last}`;
         }
 
         // ---- Rendering ---------------------------------------------------
@@ -633,23 +761,76 @@
             });
         }
 
+        function renderAbsenceRules() {
+            const rows = [
+                [`More than ${ABSENCE_RULES.targetLimit}`,
+                    `The Attendance target, one of the ${OTHER_TOTAL} OTHER targets, is not earned, so OTHER can be at most ${OTHER_TOTAL - 1}`],
+                ...ABSENCE_RULES.caps.map((cap, i) =>
+                    [capRangePhrase(i), `The highest course grade is a ${cap.highest}`]),
+            ];
+            const ul = document.getElementById('absenceRulesList');
+            for (const [range, effect] of rows) {
+                const li = document.createElement('li');
+                li.innerHTML = `<strong>${range}:</strong> ${effect}`;
+                ul.appendChild(li);
+            }
+        }
+
+        // Tick marks at 0, at each count where a limit starts, and at the end.
+        // Of two neighboring counts only the second gets a number, so the
+        // numbers never run together on a narrow screen.
+        function absenceMarks() {
+            const values = [...new Set([
+                0, ABSENCE_RULES.targetLimit + 1, ...ABSENCE_RULES.caps.map(c => c.min), ABSENCE_MAX,
+            ])].sort((a, b) => a - b);
+            return values.map((value, i) => ({
+                value,
+                label: value === ABSENCE_MAX ? `${value}+` : values[i + 1] === value + 1 ? '' : value,
+            }));
+        }
+
+        // Only touch a message when it changes, so that a screen reader does
+        // not repeat it on every step of a slider.
+        function setNote(id, text) {
+            const note = document.getElementById(id);
+            if (note.textContent !== text) note.textContent = text;
+        }
+
         // ---- Main update loop --------------------------------------------
 
         function calculateGrade() {
             const core       = parseInt(document.getElementById('coreTargets').value, 10) || 0;
             const other      = parseInt(document.getElementById('otherTargets').value, 10) || 0;
+            const absences   = parseInt(document.getElementById('absences').value, 10) || 0;
             const finalExam  = parseInt(document.getElementById('finalExam').value, 10) || 0;
             const missedPart = document.getElementById('missedFinal').checked;
 
             document.getElementById('coreValue').textContent  = core;
             document.getElementById('otherValue').textContent = other;
+            document.getElementById('absenceValue').textContent = absenceCountPhrase(absences);
+            document.getElementById('absences').setAttribute('aria-valuetext',
+                `${absenceCountPhrase(absences)} absence${absences === 1 ? '' : 's'}`);
             document.getElementById('finalValue').textContent = finalExam + '%';
             document.getElementById('finalExam').disabled = missedPart;
 
-            const baseGrade = calculateStandardsGrade(core, other);
+            // Without the Attendance target OTHER can be at most one less than
+            // the total. The slider stays where the student put it; the message
+            // beside it says what is counted.
+            const targetLost   = attendanceTargetLost(absences);
+            const countedOther = targetLost ? Math.min(other, OTHER_TOTAL - 1) : other;
+            const cap          = absenceCapFor(absences);
+
+            setNote('otherNote', !targetLost ? '' :
+                `With more than ${ABSENCE_RULES.targetLimit} absences the Attendance target is not earned, so OTHER can be at most ${OTHER_TOTAL - 1}.` +
+                (countedOther < other ? ` Your grade is calculated with ${countedOther}.` : ''));
+            setNote('absenceNote', !cap ? '' :
+                `The highest course grade you can get is a ${cap.highest}, whatever your final exam score.`);
+
+            const baseGrade = calculateStandardsGrade(core, countedOther);
             const rule      = examRuleFor(finalExam);
             const forcedF   = missedPart || rule.delta === 'F';
-            const finalGrade = forcedF ? 'F' : adjustGrade(baseGrade, rule.delta);
+            const examGrade = forcedF ? 'F' : adjustGrade(baseGrade, rule.delta);
+            const finalGrade = applyCap(examGrade, cap);
 
             const resultDiv = document.getElementById('result');
             resultDiv.className = `result grade-${finalGrade}`;
@@ -657,7 +838,7 @@
 
             document.getElementById('gradeBreakdown').style.display = 'block';
             document.getElementById('initialGradeText').textContent =
-                `Standards-based grade: ${baseGrade} (${core} CORE + ${other} OTHER)`;
+                `Standards-based grade: ${baseGrade} (${core} CORE + ${countedOther} OTHER)`;
 
             const impactEl = document.getElementById('finalExamImpact');
             if (missedPart) {
@@ -671,26 +852,33 @@
                 const grades = `${n} letter grade${n > 1 ? 's' : ''}`;
                 let impactText = `Final exam: ${finalExam}% - `;
                 if (rule.delta > 0) {
-                    impactText += `Grade improved from ${baseGrade} to ${finalGrade}! (+${grades})`;
+                    impactText += `Grade improved from ${baseGrade} to ${examGrade}! (+${grades})`;
                 } else if (rule.delta < 0) {
-                    impactText += `Grade lowered from ${baseGrade} to ${finalGrade} (-${grades})`;
+                    impactText += `Grade lowered from ${baseGrade} to ${examGrade} (-${grades})`;
                 } else {
-                    impactText += `Grade remained ${finalGrade} (no change)`;
+                    impactText += `Grade remained ${examGrade} (no change)`;
                 }
                 impactEl.textContent = impactText;
             }
+
+            document.getElementById('absenceImpact').textContent = !cap ? '' :
+                `Absences: ${absenceCountPhrase(absences)} - ` + (finalGrade !== examGrade
+                    ? `Grade lowered from ${examGrade} to ${finalGrade} (the highest possible grade is a ${cap.highest})`
+                    : `Grade remained ${finalGrade} (the highest possible grade is a ${cap.highest})`);
         }
 
         // ---- Init --------------------------------------------------------
 
         createHashmarks('coreTargets', 'coreHashmarks');
         createHashmarks('otherTargets', 'otherHashmarks');
+        createHashmarks('absences', 'absenceHashmarks', absenceMarks());
         // Mark each exam threshold (plus 100) so the ticks follow EXAM_RULES.
         createHashmarks('finalExam', 'finalHashmarks',
             [...EXAM_RULES.map(r => r.min).reverse(), 100]
                 .map(v => ({ value: v, label: `${v}%` })));
         renderGradingScale();
         renderExamRules();
+        renderAbsenceRules();
         calculateGrade();
 
         // ---- Dark-mode toggle --------------------------------------------

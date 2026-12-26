@@ -2,8 +2,8 @@
 
 A single-page, dependency-free web app that lets students see their projected
 final letter grade under a **standards-based grading (SBG)** scheme. Students
-drag three sliders — CORE Learning Targets mastered, OTHER Learning Targets
-mastered, and Final Exam score — and the grade updates live, along with a
+drag four sliders — CORE Learning Targets mastered, OTHER Learning Targets
+mastered, Absences, and Final Exam score — and the grade updates live, along with a
 plain-language explanation of how it was computed.
 
 > **Live site:** https://anuragkatyal.github.io/SBG-Grade-Calculator/
@@ -16,10 +16,10 @@ the Inter font loaded from Google Fonts.
 
 ## How the grade is calculated
 
-There are two stages: a **base grade** from learning targets, then a **final
-exam adjustment**. Both stages — and the rule lists shown to students — are
-driven by two data tables near the top of the `<script>` block,
-`BASE_GRADE_RULES` and `EXAM_RULES`. These are the single source of truth:
+There are three stages: a **base grade** from learning targets, then a **final
+exam adjustment**, then a **highest grade for absences**. All of them — and the
+rule lists shown to students — are driven by data tables near the top of the
+`<script>` block, `DEFAULT_ABSENCE_RULES`, `BASE_GRADE_RULES`, and `EXAM_RULES`. These are the single source of truth:
 changing a rule there updates the calculation and the on-screen explanation
 together.
 
@@ -66,6 +66,17 @@ entirely. This matters because a numeric delta is only ever a few steps on the
 five-level ladder — a student with a base grade of A can't be pushed down to F
 by a large negative delta, so the override exists specifically to guarantee F
 regardless of how strong the standards-based grade was.
+
+### 3. Absences
+
+| Absences    | Effect |
+|-------------|--------|
+| More than 6 | The Attendance target, one of the 6 OTHER targets, is not earned: OTHER counts as at most 5 |
+| 9 or 10     | The highest course grade is a **B** |
+| 11 or more  | The highest course grade is a **C** |
+
+The highest grade is applied last, after the final exam adjustment. It never
+raises a grade, and it never makes an F.
 
 ---
 
@@ -129,6 +140,19 @@ normally a number of letter grades, but the string `'F'` marks an override row
 An optional `note` field appends parenthetical text to that row's display
 phrase — used for "or missed a part of the final exam" on the override row.
 
+### Change the absence limits
+For every visitor, edit `DEFAULT_ABSENCE_RULES`. For one course, leave the file
+alone and give students a link with other limits:
+
+```
+https://anuragkatyal.github.io/SBG-Grade-Calculator/?target=2&cap=3:B,5:C
+```
+
+`target=2` means the Attendance target is lost with more than 2 absences;
+`cap=3:B,5:C` means the highest grade is a B from 3 absences and a C from 5.
+Highest grades can be B, C, or D. A part that is missing or makes no sense
+keeps its default. The **Absences** rules on the page show the limits in force.
+
 ### Change the number of CORE / OTHER targets
 Set `max` on the `<input type="range">` elements (`id="coreTargets"`,
 `id="otherTargets"`). The hashmarks read this `max` automatically, so the only
@@ -141,7 +165,7 @@ are the `.grade-A` … `.grade-F` gradient rules; the accent color used for
 sliders and readouts is `#4f46e5`.
 
 ### Single source of truth
-The two rule tables drive both the math and the rule lists students read, so the
+The rule tables drive both the math and the rule lists students read, so the
 displayed rules can't fall out of sync with the calculation. The letter-grade
 order (used for the exam adjustment, the A→F display order, and the `grade-*` CSS
 classes) all derives from one `GRADE_LADDER` constant.
@@ -154,6 +178,7 @@ classes) all derives from one `GRADE_LADDER` constant.
 SBG-Grade-Calculator/
 ├── index.html                  # the entire app (HTML + CSS + JS)
 ├── README.md                   # this file
+├── tests/grades.mjs            # checks every combination: node tests/grades.mjs
 └── .github/workflows/static.yml  # GitHub Pages deploy workflow
 ```
 
