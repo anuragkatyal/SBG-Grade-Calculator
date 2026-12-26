@@ -36,6 +36,9 @@
             --list-border: #f3f4f6;
             --result-bg: #f3f4f6;
             --result-text: #4b5563;
+            --cap-bg: #fef3c7;
+            --cap-text: #78350f;
+            --cap-border: #b45309;
             --shadow: 0 1px 4px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(0, 0, 0, 0.06);
         }
 
@@ -52,6 +55,9 @@
             --list-border: #2f2f35;
             --result-bg: #2a2a30;
             --result-text: #d4d4d8;
+            --cap-bg: #422006;
+            --cap-text: #fde68a;
+            --cap-border: #f59e0b;
             --shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.4);
         }
 
@@ -275,6 +281,29 @@
             color: var(--text);
         }
 
+        /* The highest grade that absences still allow: a framed box with large
+           type, so it stands out by more than its color. Empty (and unframed)
+           while no cap applies. */
+        .cap-box.on {
+            margin-top: 12px;
+            padding: 12px 16px;
+            border: 2px solid var(--cap-border);
+            border-left-width: 8px;
+            border-radius: 8px;
+            background: var(--cap-bg);
+            color: var(--cap-text);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .cap-box strong {
+            display: block;
+            font-size: 20px;
+            line-height: 1.3;
+        }
+
+        .result + .cap-box { text-align: center; }
+
         .result {
             text-align: center;
             margin-top: 8px;
@@ -474,10 +503,10 @@
                 <div class="hashmarks" id="absenceHashmarks"></div>
             </div>
             <div class="slider-readout">
-                <p class="slider-note" id="absenceNote" role="status"></p>
                 <span class="slider-readout-label">Absences =&nbsp;</span>
                 <span class="slider-value" id="absenceValue">0</span>
             </div>
+            <div class="cap-box" id="absenceNote" role="status"><strong id="capTitle"></strong> <span id="capReason"></span></div>
         </div>
 
         <div class="input-group">
@@ -497,6 +526,7 @@
         </div>
 
         <div id="result" class="result" aria-live="polite" aria-atomic="true">Enter your scores above</div>
+        <div class="cap-box" id="resultCap"><strong id="resultCapTitle"></strong></div>
 
         <div id="gradeBreakdown" class="grade-breakdown" style="display: none;">
             <strong>Grade Calculation</strong>
@@ -711,6 +741,11 @@
             return last === min + 1 ? `${min} or ${last}` : `${min}–${last}`;
         }
 
+        function capReasonPhrase(cap) {
+            const range = capRangePhrase(ABSENCE_RULES.caps.indexOf(cap));
+            return `With ${range} absence${range === '1' ? '' : 's'}, whatever your final exam score.`;
+        }
+
         // ---- Rendering ---------------------------------------------------
 
         // Place tick marks under a slider. Pass `marks` as a list of
@@ -823,8 +858,13 @@
             setNote('otherNote', !targetLost ? '' :
                 `With more than ${ABSENCE_RULES.targetLimit} absences the Attendance target is not earned, so OTHER can be at most ${OTHER_TOTAL - 1}.` +
                 (countedOther < other ? ` Your grade is calculated with ${countedOther}.` : ''));
-            setNote('absenceNote', !cap ? '' :
-                `The highest course grade you can get is a ${cap.highest}, whatever your final exam score.`);
+            const capTitle = cap ? `Highest grade you can get: ${cap.highest}` : '';
+            setNote('capTitle', capTitle);
+            setNote('capReason', cap ? capReasonPhrase(cap) : '');
+            setNote('resultCapTitle', capTitle);
+            for (const id of ['absenceNote', 'resultCap']) {
+                document.getElementById(id).className = cap ? 'cap-box on' : 'cap-box';
+            }
 
             const baseGrade = calculateStandardsGrade(core, countedOther);
             const rule      = examRuleFor(finalExam);
@@ -851,7 +891,11 @@
                 const n = Math.abs(rule.delta);
                 const grades = `${n} letter grade${n > 1 ? 's' : ''}`;
                 let impactText = `Final exam: ${finalExam}% - `;
-                if (rule.delta > 0) {
+                if (rule.delta !== 0 && examGrade === baseGrade) {
+                    // Already at the end of the ladder: nowhere to move.
+                    const end = rule.delta > 0 ? 'highest' : 'lowest';
+                    impactText += `An ${baseGrade} is the ${end} grade, so it stays an ${baseGrade}`;
+                } else if (rule.delta > 0) {
                     impactText += `Grade improved from ${baseGrade} to ${examGrade}! (+${grades})`;
                 } else if (rule.delta < 0) {
                     impactText += `Grade lowered from ${baseGrade} to ${examGrade} (-${grades})`;

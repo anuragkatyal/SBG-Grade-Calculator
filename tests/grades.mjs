@@ -82,8 +82,12 @@ for (const [search, limits] of [
         const label = `${search} ${combo}`;
         assert.equal(page.set(...combo), expected(...combo, limits), label);
         const highest = absences >= limits.c ? 'C' : absences >= limits.b ? 'B' : null;
-        assert.equal(page.text('absenceNote'), highest
-            ? `The highest course grade you can get is a ${highest}, whatever your final exam score.` : '', label);
+        const title = highest ? `Highest grade you can get: ${highest}` : '';
+        const range = highest === 'C' ? `${limits.c} or more` : `${limits.b} or ${limits.b + 1}`;
+        assert.equal(page.text('capTitle'), title, label);
+        assert.equal(page.text('resultCapTitle'), title, label);
+        assert.equal(page.text('capReason'), highest
+            ? `With ${range} absences, whatever your final exam score.` : '', label);
         assert.equal(page.text('absenceImpact') !== '', highest !== null, label);
         assert.equal(page.text('otherNote') !== '', absences > limits.target, label);
         assert.equal(page.text('otherNote').includes('calculated with 5'), absences > limits.target && other === 6, label);
@@ -92,7 +96,8 @@ for (const [search, limits] of [
 }
 
 // With no absences, results and explanations are the same as before absences
-// were added. Skipped in a shallow clone, which lacks that commit.
+// were added, except that a final that cannot move an A up or an F down now
+// says so. Skipped in a shallow clone, which lacks that commit.
 let old;
 try {
     old = execFileSync('git', ['-C', root, 'show', 'b206599:index.html'], { encoding: 'utf8', stdio: 'pipe' });
@@ -105,8 +110,15 @@ if (old) {
                 for (const missed of [false, true]) {
                     before.set(core, other, 0, exam, missed);
                     after.set(core, other, 0, exam, missed);
-                    for (const id of ['result', 'initialGradeText', 'finalExamImpact'])
+                    for (const id of ['result', 'initialGradeText'])
                         assert.equal(after.text(id), before.text(id));
+                    const base = after.text('initialGradeText').match(/grade: (.)/)[1];
+                    let impact = before.text('finalExamImpact');
+                    if (!missed && base === 'A' && exam >= 70)
+                        impact = `Final exam: ${exam}% - An A is the highest grade, so it stays an A`;
+                    if (!missed && base === 'F' && exam >= 35 && exam < 60)
+                        impact = `Final exam: ${exam}% - An F is the lowest grade, so it stays an F`;
+                    assert.equal(after.text('finalExamImpact'), impact);
                     checked++;
                 }
     for (const id of ['gradingScaleList', 'finalExamRulesList'])
