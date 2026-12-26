@@ -97,7 +97,8 @@ for (const [search, limits] of [
 
 // With no absences, results and explanations are the same as before absences
 // were added, except that a final that cannot move an A up or an F down now
-// says so. Skipped in a shallow clone, which lacks that commit.
+// says so, and a move cut short by the end of the scale gives its real size.
+// Skipped in a shallow clone, which lacks that commit.
 let old;
 try {
     old = execFileSync('git', ['-C', root, 'show', 'b206599:index.html'], { encoding: 'utf8', stdio: 'pipe' });
@@ -118,6 +119,10 @@ if (old) {
                         impact = `Final exam: ${exam}% - An A is the highest grade, so it stays an A`;
                     if (!missed && base === 'F' && exam >= 35 && exam < 60)
                         impact = `Final exam: ${exam}% - An F is the lowest grade, so it stays an F`;
+                    if (!missed && base === 'B' && exam >= 85)
+                        impact = `Final exam: ${exam}% - Grade improved from B to A! (+1 letter grade)`;
+                    if (!missed && base === 'D' && exam >= 35 && exam < 50)
+                        impact = `Final exam: ${exam}% - Grade lowered from D to F (-1 letter grade)`;
                     assert.equal(after.text('finalExamImpact'), impact);
                     checked++;
                 }

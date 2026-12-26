@@ -888,7 +888,8 @@
                 impactEl.textContent =
                     `Final exam: ${finalExam}% - automatic F (overrides the ${baseGrade} standards-based grade)`;
             } else {
-                const n = Math.abs(rule.delta);
+                // The letters it really moved, which can be fewer than the rule allows.
+                const n = Math.abs(GRADE_LADDER.indexOf(examGrade) - GRADE_LADDER.indexOf(baseGrade));
                 const grades = `${n} letter grade${n > 1 ? 's' : ''}`;
                 let impactText = `Final exam: ${finalExam}% - `;
                 if (rule.delta !== 0 && examGrade === baseGrade) {
